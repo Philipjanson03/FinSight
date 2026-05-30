@@ -53,7 +53,8 @@ DATASETS = {
     "finance_alpaca": {
         "path":   DATA_ROOT / "finsight" / "financial" / "finance_alpaca",
         "format": "hf_disk",
-        "field":  "text",              # pre-combined field confirmed by check_datasets.py
+        "field":  "alpaca_combined",   # FIX C: the "text" column is EMPTY for every row;
+                                       # real content is instruction + input + output.
         "phase":  1,
     },
     "financial_qa_10k": {
@@ -108,6 +109,17 @@ def extract_text(row: dict, field: str) -> str:
             str(row.get("answer",  "") or ""),
         ]
         return " ".join(p for p in parts if p.strip())
+
+    if field == "alpaca_combined":
+        # FIX C — Finance Alpaca
+        # The "text" column is empty; the instruction-tuning content lives in
+        # three separate columns. "input" is blank for most rows.
+        parts = [
+            str(row.get("instruction", "") or ""),
+            str(row.get("input",       "") or ""),
+            str(row.get("output",      "") or ""),
+        ]
+        return "\n".join(p for p in parts if p.strip())
 
     if field == "qa_combined":
         parts = [
@@ -282,11 +294,22 @@ def read_parquet_dir(cfg: dict, writer: ShardWriter, name: str):
         return
 
     files = sorted(path.glob("*.parquet"))
-    print(f"  {len(files)} parquet files")
+
+    # File-level resume: SEC has 32 large files and no .done marker is written
+    # until the whole dataset finishes.  Without this, a Ctrl+C mid-dataset
+    # would re-read every file on the next run and emit DUPLICATE shards.
+    progress_file = writer.out_dir / f"{name}_progress.txt"
+    done_files: set = set()
+    if progress_file.exists():
+        done_files = set(progress_file.read_text(encoding="utf-8").splitlines())
+        print(f"  ↩  resuming — {len(done_files)} parquet files already done")
+
+    remaining = [f for f in files if f.name not in done_files]
+    print(f"  {len(files)} parquet files ({len(remaining)} remaining)")
 
     diag_ok = False
 
-    for pfile in tqdm(files, desc=f"  {name} files", unit="file"):
+    for pfile in tqdm(remaining, desc=f"  {name} files", unit="file"):
         try:
             pf = pq.ParquetFile(pfile)
             # FIX B: small batch size — SEC docs can be 50 000+ words each.
@@ -300,6 +323,10 @@ def read_parquet_dir(cfg: dict, writer: ShardWriter, name: str):
                         diag_ok = True
                     writer.add(tokenise_batch(texts))
                     writer.total_docs += len(texts)
+
+            # Mark this file done only after it is fully tokenised.
+            with open(progress_file, "a", encoding="utf-8") as pf_:
+                pf_.write(f"{pfile.name}\n")
         except Exception as e:
             print(f"\n  ✗  error reading {pfile.name}: {e}  (skipping file)")
 
@@ -371,40 +398,66 @@ def main():
     print(f"  EOT token   : {EOT}")
     print("  Tip: Ctrl+C is safe — completed datasets won't re-run.\n")
 
+    # Group datasets by phase, preserving registry order.  All datasets in a
+    # phase share ONE writer so their tokens pack into full 50M shards instead
+    # of each dataset finalising its own tiny partial shard (the old behaviour
+    # produced undersized shards like 00001=608K, 00002=316K).
+    phases: dict = {}
     for name, cfg in DATASETS.items():
-        phase_num  = cfg["phase"]
+        phases.setdefault(cfg["phase"], []).append((name, cfg))
+
+    for phase_num in sorted(phases):
         phase_name = "financial" if phase_num == 1 else "persian"
         out_dir    = OUT_ROOT / f"phase{phase_num}_{phase_name}"
+        prefix     = f"phase{phase_num}_{phase_name}"
 
-        print(f"\n{'─' * 60}")
-        print(f"  [{name}]  phase {phase_num}  →  {out_dir}")
-        print(f"{'─' * 60}")
+        print(f"\n{'═' * 60}")
+        print(f"  PHASE {phase_num} ({phase_name})  →  {out_dir}")
+        print(f"{'═' * 60}")
 
-        # Dataset-level resume: if this dataset finished before, skip it.
-        if is_done(out_dir, name):
-            print(f"  ✓  already done — skipping")
-            continue
+        # One writer for the whole phase; resumes from existing shards on disk.
+        writer = ShardWriter(out_dir, prefix)
 
-        writer = ShardWriter(out_dir, f"phase{phase_num}_{phase_name}")
+        for name, cfg in phases[phase_num]:
+            print(f"\n{'─' * 60}")
+            print(f"  [{name}]")
+            print(f"{'─' * 60}")
 
-        fmt = cfg["format"]
-        if   fmt == "hf_disk":     read_hf_disk(cfg, writer, name)
-        elif fmt == "parquet_dir": read_parquet_dir(cfg, writer, name)
-        elif fmt == "txt_dir":     read_txt_dir(cfg, writer, name)
+            # Dataset-level resume: if this dataset finished before, skip it.
+            if is_done(out_dir, name):
+                print(f"  ✓  already done — skipping")
+                continue
 
+            docs_before = writer.total_docs
+            toks_before = writer.token_count
+
+            fmt = cfg["format"]
+            if   fmt == "hf_disk":     read_hf_disk(cfg, writer, name)
+            elif fmt == "parquet_dir": read_parquet_dir(cfg, writer, name)
+            elif fmt == "txt_dir":     read_txt_dir(cfg, writer, name)
+
+            # Write the .done marker so this dataset is skipped on re-run.
+            # (Its tokens stay in the shared buffer and flush into a full shard.)
+            mark_done(out_dir, name)
+
+            dtoks = writer.token_count - toks_before
+            ddocs = writer.total_docs - docs_before
+            print(f"\n  [{name}] done:")
+            print(f"    tokens this dataset : {dtoks / 1e6:,.1f}M")
+            print(f"    documents processed : {ddocs:,}")
+            if ddocs == 0:
+                print(f"    ⚠  ZERO documents — check the 'field' for this dataset!")
+
+            gc.collect()   # free memory before the next (potentially large) dataset
+
+        # Flush whatever remains in the shared buffer as the final shard.
         writer.finalize()
 
         elapsed_m = (time.time() - start) / 60
-        print(f"\n  [{name}] done:")
-        print(f"    tokens this dataset : {writer.token_count / 1e9:.3f}B")
-        print(f"    documents processed : {writer.total_docs:,}")
-        print(f"    shards written      : {writer.shard_idx}")
-        print(f"    elapsed             : {elapsed_m:.0f} min")
-
-        # Write the .done marker so this dataset is skipped on re-run.
-        mark_done(out_dir, name)
-
-        gc.collect()   # free memory before the next (potentially large) dataset
+        print(f"\n  PHASE {phase_num} done:")
+        print(f"    tokens this run : {writer.token_count / 1e9:.3f}B")
+        print(f"    shards on disk  : {writer.shard_idx}")
+        print(f"    elapsed         : {elapsed_m:.0f} min")
 
     total_m = (time.time() - start) / 60
     print("\n" + "=" * 60)
