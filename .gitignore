@@ -1,0 +1,56 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+env/
+*.egg-info/
+dist/
+build/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Model weights & large binaries
+*.bin
+*.pt
+*.pth
+*.safetensors
+*.gguf
+*.ggml
+
+# Training shards & raw data (huge — never commit)
+*.npy
+*.parquet
+whisper_models/
+training_data/
+
+# HuggingFace cache
+.cache/
+gpt2/.cache/
+
+# Logs & checkpoints
+*.log
+checkpoints/
+runs/
+
+# Context / private planning docs
+FINSIGHT_CLAUDE_CODE_CONTEXT.md
+guiide.md
+*.ps1
+
+# graphify internals (keep graph.json + graph.html, not the build artifacts)
+graphify-out/.graphify_*
+graphify-out/manifest.json
+graphify-out/cost.json
+graphify-out/GRAPH_REPORT.md
