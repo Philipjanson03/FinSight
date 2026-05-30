@@ -79,7 +79,10 @@ DATASETS = {
         "format": "txt_dir",
         "field":  None,                # plain text lines, no field lookup needed
         "phase":  3,
-        "max_files": 30,               # cap at 30 of 126 files  →  ~8B tokens, Chinchilla-optimal
+        "max_files": 60,               # 60 of 126 files  →  ~16B Persian tokens
+                                       # 30 files satisfied Chinchilla (15.5B threshold) but
+                                       # Persian needs more exposure to genuinely shift the
+                                       # model's language distribution from English-heavy.
     },
     "parsinlu": {
         "path":   DATA_ROOT / "finsight" / "persian" / "parsinlu_en_fa",
@@ -208,9 +211,42 @@ def is_done(out_dir: Path, name: str) -> bool:
 
 # ── READERS ───────────────────────────────────────────────────────────────────
 
+def _process_hf_split(dataset, field: str, writer: ShardWriter, label: str):
+    """Tokenise one split of a HuggingFace dataset and feed it to the writer."""
+    total   = len(dataset)
+    batch   = []
+    diag_ok = False
+
+    for row in tqdm(dataset, total=total, desc=f"  {label}", unit="doc"):
+        text = extract_text(row, field)
+        if text.strip():
+            batch.append(text)
+        if len(batch) >= HF_BATCH:
+            if not diag_ok:
+                diagnostic(label, batch)
+                diag_ok = True
+            writer.add(tokenise_batch(batch))
+            writer.total_docs += len(batch)
+            batch = []
+
+    if batch:
+        if not diag_ok:
+            diagnostic(label, batch)
+        writer.add(tokenise_batch(batch))
+        writer.total_docs += len(batch)
+
+
 def read_hf_disk(cfg: dict, writer: ShardWriter, name: str):
-    """HuggingFace Arrow dataset loaded with load_from_disk."""
-    from datasets import load_from_disk
+    """
+    HuggingFace Arrow dataset loaded with load_from_disk.
+
+    Handles both single-split datasets (returns a Dataset) and multi-split
+    datasets (returns a DatasetDict).  Without this check, iterating a
+    DatasetDict yields the split *names* as strings, not rows — so the
+    phrasebank validation split and all three parsinlu splits were silently
+    dropped in the previous version.
+    """
+    from datasets import load_from_disk, DatasetDict
 
     path  = cfg["path"]
     field = cfg["field"]
@@ -219,30 +255,19 @@ def read_hf_disk(cfg: dict, writer: ShardWriter, name: str):
         print(f"  ⚠  {name}: path not found — {path}  (skipping)")
         return
 
-    ds    = load_from_disk(str(path))
-    total = len(ds)
-    print(f"  rows: {total:,}")
+    ds = load_from_disk(str(path))
 
-    batch   = []
-    diag_ok = False
-
-    for row in tqdm(ds, total=total, desc=f"  {name}", unit="doc"):
-        text = extract_text(row, field)
-        if text.strip():
-            batch.append(text)
-        if len(batch) >= HF_BATCH:
-            if not diag_ok:
-                diagnostic(name, batch)
-                diag_ok = True
-            writer.add(tokenise_batch(batch))
-            writer.total_docs += len(batch)
-            batch = []
-
-    if batch:
-        if not diag_ok:
-            diagnostic(name, batch)
-        writer.add(tokenise_batch(batch))
-        writer.total_docs += len(batch)
+    if isinstance(ds, DatasetDict):
+        # Multi-split: process every split that was saved (train, validation, test…)
+        splits = list(ds.keys())
+        print(f"  splits: {splits}")
+        for split in splits:
+            print(f"  [{split}]  {len(ds[split]):,} rows")
+            _process_hf_split(ds[split], field, writer, f"{name}/{split}")
+    else:
+        # Single split
+        print(f"  rows: {len(ds):,}")
+        _process_hf_split(ds, field, writer, name)
 
 
 def read_parquet_dir(cfg: dict, writer: ShardWriter, name: str):
