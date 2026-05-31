@@ -54,3 +54,5 @@ graphify-out/.graphify_*
 graphify-out/manifest.json
 graphify-out/cost.json
 graphify-out/GRAPH_REPORT.md
+# but DO track community names — make_offline_html.py needs them for the legend
+!graphify-out/.graphify_labels.json

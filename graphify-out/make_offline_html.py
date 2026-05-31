@@ -34,7 +34,16 @@ def build_data():
     g = load_graph()
     raw_nodes = g.get("nodes", [])
     raw_edges = g.get("links", g.get("edges", []))
-    communities = g.get("communities", {}) or {}
+
+    # Community names. graph.json only stores a per-node `community` integer with
+    # NO top-level name map, so fall back to .graphify_labels.json (written by the
+    # graphify pipeline) for the human-readable legend. Without this the legend
+    # reads "Community 0", "Community 1", … instead of the real names.
+    communities = g.get("communities") or {}
+    if not communities:
+        labels_path = HERE / ".graphify_labels.json"
+        if labels_path.exists():
+            communities = json.loads(labels_path.read_text(encoding="utf-8"))
 
     ids = {n.get("id") for n in raw_nodes}
 
