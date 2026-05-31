@@ -2,156 +2,220 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>FinSight Knowledge Graph</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FinSight AI — Knowledge Graph</title>
 <style>
-  html, body { margin:0; height:100%; background:#11141a; color:#e6e6e6;
-                font-family:Segoe UI, system-ui, sans-serif; overflow:hidden; }
-  #wrap { display:flex; height:100vh; }
-  #side { width:280px; padding:14px 16px; box-sizing:border-box;
-           background:#171b22; border-right:1px solid #262c36; overflow-y:auto; }
-  #side h1 { font-size:16px; margin:0 0 4px; }
-  #side .sub { font-size:12px; color:#8b95a5; margin-bottom:12px; }
-  .legend-item { display:flex; align-items:center; gap:8px; font-size:12px; margin:3px 0; }
-  .swatch { width:12px; height:12px; border-radius:3px; flex:none; }
-  #cv { flex:1; display:block; cursor:grab; }
-  #tip { position:fixed; pointer-events:none; background:#0c0e12; color:#fff;
-          border:1px solid #333; padding:6px 9px; border-radius:6px; font-size:12px;
-          max-width:320px; display:none; z-index:10; }
-  #hint { position:fixed; bottom:10px; left:296px; font-size:11px; color:#5d6675; }
+  :root { color-scheme: dark; }
+  html,body { margin:0; height:100%; background:#0e1116; color:#e6edf3;
+    font:13px/1.4 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif; overflow:hidden; }
+  #wrap { position:fixed; inset:0; }
+  canvas { display:block; cursor:grab; }
+  canvas.drag { cursor:grabbing; }
+  #side { position:absolute; top:0; right:0; width:330px; max-height:100%; overflow:auto;
+    background:rgba(20,24,31,.94); border-left:1px solid #232a33; padding:14px 16px; box-sizing:border-box;
+    transform:translateX(100%); transition:transform .18s ease; }
+  #side.open { transform:none; }
+  #side h2 { margin:0 0 6px; font-size:15px; }
+  #side .meta { color:#8b949e; font-size:11px; margin-bottom:8px; }
+  #side .rat { background:#161b22; border:1px solid #232a33; border-radius:6px; padding:8px; margin:8px 0; white-space:pre-wrap; }
+  #side .nbh { margin-top:10px; }
+  #side .nbh a { display:block; color:#79c0ff; text-decoration:none; padding:2px 0; cursor:pointer; }
+  #side .nbh a:hover { text-decoration:underline; }
+  #side .pill { display:inline-block; padding:1px 7px; border-radius:10px; font-size:10px; margin-right:4px; }
+  #legend { position:absolute; left:12px; bottom:12px; background:rgba(20,24,31,.9);
+    border:1px solid #232a33; border-radius:8px; padding:10px 12px; max-width:300px; }
+  #legend b { font-size:12px; }
+  #legend .row { display:flex; align-items:center; gap:7px; margin-top:4px; font-size:11px; cursor:pointer; opacity:.95; }
+  #legend .row.off { opacity:.35; }
+  #legend .dot { width:11px; height:11px; border-radius:50%; flex:none; }
+  #top { position:absolute; left:12px; top:12px; background:rgba(20,24,31,.9);
+    border:1px solid #232a33; border-radius:8px; padding:8px 10px; display:flex; gap:8px; align-items:center; }
+  #top input { background:#0d1117; border:1px solid #30363d; color:#e6edf3; border-radius:6px; padding:5px 8px; width:210px; }
+  #top button { background:#21262d; border:1px solid #30363d; color:#e6edf3; border-radius:6px; padding:5px 9px; cursor:pointer; }
+  #top button:hover { background:#30363d; }
+  #hint { position:absolute; left:50%; bottom:12px; transform:translateX(-50%); color:#6e7681; font-size:11px; }
+  #tip { position:absolute; pointer-events:none; background:#161b22; border:1px solid #30363d;
+    border-radius:6px; padding:5px 8px; font-size:11px; max-width:280px; display:none; z-index:5; }
 </style>
 </head>
 <body>
-<div id="wrap">
-  <div id="side">
-    <h1>FinSight Knowledge Graph</h1>
-    <div class="sub">83 nodes &middot; 116 edges</div>
-    <div id="legend"></div>
-  </div>
-  <canvas id="cv"></canvas>
+<div id="wrap"><canvas id="cv"></canvas></div>
+<div id="top">
+  <input id="q" placeholder="Search nodes…" autocomplete="off">
+  <button id="fit">Fit</button>
+  <button id="freeze">Freeze</button>
 </div>
+<div id="legend"><b>Communities</b><div id="legrows"></div></div>
 <div id="tip"></div>
-<div id="hint">drag nodes &middot; scroll to zoom &middot; drag background to pan</div>
+<div id="side"></div>
+<div id="hint">drag node to pin · scroll to zoom · drag bg to pan · click node for details</div>
 <script>
-const DATA = {"nodes": [{"id": "finsight_ai", "label": "FinSight AI", "community": 0, "type": "concept", "degree": 7}, {"id": "pouyan", "label": "Pouyan (builder)", "community": 0, "type": "concept", "degree": 1}, {"id": "nanogpt_base", "label": "Karpathy nanoGPT base", "community": 0, "type": "concept", "degree": 2}, {"id": "local_iran_constraint", "label": "100% Local Inference in Iran (no foreign APIs)", "community": 0, "type": "rationale", "degree": 1}, {"id": "gpt2_774m", "label": "GPT-2 774M Model", "community": 0, "type": "concept", "degree": 8}, {"id": "gpt2_config", "label": "GPT2Config (n_layer=36,n_head=20,n_embd=1280,block_size=1024,vocab=50304)", "community": 2, "type": "code", "degree": 3}, {"id": "hyperparams_774m", "label": "774M Hyperparameters (lr=3e-4, warmup=3000, max_steps=200k, batch=524288)", "community": 0, "type": "code", "degree": 2}, {"id": "laptop_auto_detect", "label": "Laptop Auto-Detect Mode (RTX 4050 → B=1,T=512,20 steps)", "community": 4, "type": "code", "degree": 2}, {"id": "torch_compile_fix", "label": "torch.compile generation fix (use uncompiled_model for gen)", "community": 2, "type": "code", "degree": 1}, {"id": "rtx4050_laptop", "label": "RTX 4050 Laptop (6GB VRAM, i7-13th, 16GB RAM)", "community": 4, "type": "concept", "degree": 4}, {"id": "rented_server", "label": "Rented Server (H200 80GB / A100 40GB)", "community": 4, "type": "concept", "degree": 3}, {"id": "vram_budget", "label": "6GB VRAM Inference Budget (~4.4GB used)", "community": 0, "type": "rationale", "degree": 3}, {"id": "cpu_tokenization_rule", "label": "Tokenize on Laptop CPU (free, overnight)", "community": 4, "type": "rationale", "degree": 2}, {"id": "train_gpt2_py", "label": "train_gpt2.py", "community": 2, "type": "code", "degree": 10}, {"id": "tokenize_finsight_py", "label": "tokenize_finsight.py (FIXED — was HAS BUGS)", "community": 1, "type": "code", "degree": 12}, {"id": "check_datasets_py", "label": "check_datasets.py (working)", "community": 3, "type": "code", "degree": 2}, {"id": "download_whisper_py", "label": "download_whisper.py (working)", "community": 0, "type": "code", "degree": 1}, {"id": "blocker_tokenizer", "label": "RESOLVED: Tokenizer empty-shard bug (was: produces 0 tokens)", "community": 3, "type": "concept", "degree": 5}, {"id": "bug_a_sujet", "label": "Bug A: Sujet Finance zero tokens (user_prompt is null)", "community": 3, "type": "concept", "degree": 3}, {"id": "fix_a_inputs_field", "label": "Fix A: use `inputs` field for Sujet Finance", "community": 3, "type": "rationale", "degree": 2}, {"id": "bug_b_parquet_batch", "label": "Bug B: SEC parquet batch size hangs on 50K+ word docs", "community": 3, "type": "concept", "degree": 3}, {"id": "fix_b_small_batch", "label": "Fix B: reduce TOKENIZER_BATCH to 4-8 for parquet", "community": 3, "type": "rationale", "degree": 1}, {"id": "fix_c_diagnostic", "label": "Fix C: add diagnostic first-3-rows sampling", "community": 3, "type": "rationale", "degree": 1}, {"id": "ds_sujet", "label": "Sujet Finance dataset (177K rows)", "community": 3, "type": "concept", "degree": 4}, {"id": "ds_alpaca", "label": "Finance Alpaca dataset (68K rows)", "community": 1, "type": "concept", "degree": 4}, {"id": "ds_qa10k", "label": "Financial QA 10K dataset (7K rows)", "community": 1, "type": "concept", "degree": 2}, {"id": "ds_phrasebank", "label": "Financial PhraseBank dataset (9.5K+2.4K)", "community": 1, "type": "concept", "degree": 2}, {"id": "ds_sec", "label": "PleIAs/SEC dataset (21.2GB, 32 parquet, 1993-2024)", "community": 3, "type": "concept", "degree": 4}, {"id": "ds_naab", "label": "Naab Persian dataset (126x1GB txt, cap 30 files)", "community": 1, "type": "concept", "degree": 3}, {"id": "ds_parsinlu", "label": "ParsiNLU en-fa dataset (translation dict)", "community": 1, "type": "concept", "degree": 2}, {"id": "ds_adaptllm", "label": "AdaptLLM datasets (EVAL ONLY)", "community": 8, "type": "concept", "degree": 0}, {"id": "phase1_financial", "label": "Phase 1: Financial Pretraining (~9.1B tokens, 55-85h)", "community": 1, "type": "concept", "degree": 9}, {"id": "phase2_sft", "label": "Phase 2: SFT (Supervised Fine-Tuning)", "community": 1, "type": "concept", "degree": 6}, {"id": "phase3_persian", "label": "Phase 3: Persian Training (~8B tokens + 15% replay)", "community": 1, "type": "concept", "degree": 5}, {"id": "catastrophic_forgetting", "label": "Catastrophic Forgetting Prevention (15% financial replay)", "community": 1, "type": "rationale", "degree": 1}, {"id": "sft_format", "label": "SFT chat format (System/User/Assistant, mask non-assistant)", "community": 6, "type": "code", "degree": 2}, {"id": "tokens_shards", "label": ".npy Token Shards (50M each, ~346 total, ~34.6GB)", "community": 1, "type": "concept", "degree": 5}, {"id": "dataloaderlite", "label": "DataLoaderLite (shard streaming)", "community": 1, "type": "code", "degree": 3}, {"id": "upload_rsync", "label": "rsync shard upload (35GB shards vs 160GB raw)", "community": 4, "type": "code", "degree": 3}, {"id": "whisper_stt", "label": "Whisper Persian STT (medium, ~2.8GB)", "community": 0, "type": "concept", "degree": 5}, {"id": "neo4j_kg", "label": "Neo4j Knowledge Graph (company context)", "community": 5, "type": "concept", "degree": 5}, {"id": "neo4j_schema", "label": "Neo4j Schema (Company/Person/Risk/Metric nodes + rels)", "community": 5, "type": "code", "degree": 2}, {"id": "get_company_context", "label": "get_company_context() Cypher query", "community": 5, "type": "code", "degree": 3}, {"id": "inference_pipeline", "label": "Inference Pipeline analyze(audio, company)", "community": 6, "type": "code", "degree": 6}, {"id": "fastapi_server", "label": "FastAPI Server + UI output", "community": 6, "type": "concept", "degree": 2}, {"id": "structured_output", "label": "Structured Thesis Output (Assumptions/Risks/StressTest/Verdict)", "community": 6, "type": "concept", "degree": 4}, {"id": "concept_rope", "label": "RoPE (Rotary Position Embeddings)", "community": 2, "type": "concept", "degree": 3}, {"id": "concept_swiglu", "label": "SwiGLU activation", "community": 2, "type": "concept", "degree": 2}, {"id": "concept_gqa", "label": "GQA (Grouped Query Attention, n_kv=5)", "community": 2, "type": "concept", "degree": 4}, {"id": "concept_flashattn", "label": "FlashAttention (sdpa, FA2/FA3)", "community": 7, "type": "concept", "degree": 4}, {"id": "concept_chinchilla", "label": "Chinchilla Scaling Law (tokens ≈ 20×params)", "community": 0, "type": "concept", "degree": 3}, {"id": "concept_galore", "label": "GaLore (gradient low-rank projection)", "community": 4, "type": "concept", "degree": 4}, {"id": "concept_qlora", "label": "QLoRA (4-bit NF4 SFT on laptop)", "community": 4, "type": "concept", "degree": 4}, {"id": "concept_mla", "label": "MLA + CSA/HCA (DeepSeek context extension)", "community": 2, "type": "concept", "degree": 3}, {"id": "concept_grpo", "label": "GRPO reasoning training (DeepSeek R1)", "community": 1, "type": "concept", "degree": 2}, {"id": "concept_moe_mtp", "label": "MoE + Multi-Token Prediction (DeepSeek V3)", "community": 0, "type": "concept", "degree": 2}, {"id": "concept_speculative", "label": "EAGLE-3 Speculative Decoding (3x inference)", "community": 6, "type": "concept", "degree": 2}, {"id": "concept_mamba", "label": "Mamba / SSM (linear-time alternative)", "community": 7, "type": "concept", "degree": 2}, {"id": "concept_rag", "label": "RAG / GraphRAG (Neo4j as retrieval)", "community": 5, "type": "concept", "degree": 3}, {"id": "concept_search_r1", "label": "Search-R1 (RL for when-to-retrieve)", "community": 5, "type": "concept", "degree": 2}, {"id": "concept_ares", "label": "ARES Adaptive Reasoning (structured output)", "community": 6, "type": "concept", "degree": 2}, {"id": "paper_flash2", "label": "flash_attention_2.pdf", "community": 7, "type": "paper", "degree": 1}, {"id": "paper_flash3", "label": "flash_attention_3.pdf", "community": 7, "type": "paper", "degree": 1}, {"id": "paper_rope", "label": "rope_embeddings.pdf", "community": 2, "type": "paper", "degree": 1}, {"id": "paper_swiglu", "label": "swiglu.pdf", "community": 2, "type": "paper", "degree": 1}, {"id": "paper_gqa", "label": "grouped_query_attn.pdf", "community": 2, "type": "paper", "degree": 1}, {"id": "paper_chinchilla", "label": "chinchilla_scaling.pdf", "community": 0, "type": "paper", "degree": 2}, {"id": "paper_galore", "label": "galore.pdf", "community": 4, "type": "paper", "degree": 1}, {"id": "paper_qlora", "label": "qlora.pdf", "community": 4, "type": "paper", "degree": 1}, {"id": "paper_deepseek_v4", "label": "DeepSeek_V4.pdf", "community": 2, "type": "paper", "degree": 1}, {"id": "paper_deepseek_r1", "label": "deepseek_r1.pdf", "community": 1, "type": "paper", "degree": 1}, {"id": "paper_deepseek_v3", "label": "deepseek_v3.pdf", "community": 0, "type": "paper", "degree": 1}, {"id": "paper_eagle3", "label": "eagle3_speculative_decoding.pdf", "community": 6, "type": "paper", "degree": 1}, {"id": "paper_mamba", "label": "mamba.pdf", "community": 7, "type": "paper", "degree": 1}, {"id": "paper_rag", "label": "rag_original.pdf", "community": 5, "type": "paper", "degree": 1}, {"id": "paper_graphrag", "label": "microsoft_graphrag.pdf", "community": 5, "type": "paper", "degree": 1}, {"id": "paper_search_r1", "label": "search_r1_rag_rl.pdf", "community": 5, "type": "paper", "degree": 1}, {"id": "paper_ares", "label": "ares_adaptive_reasoning.pdf", "community": 6, "type": "paper", "degree": 1}, {"id": "paper_multiagent", "label": "single_vs_multi_agent_skills.pdf", "community": 0, "type": "paper", "degree": 1}, {"id": "paper_gpt3", "label": "gpt3_paper.pdf", "community": 0, "type": "paper", "degree": 2}, {"id": "fix_alpaca_empty_text", "label": "Fix: Finance Alpaca text column empty → combine instruction+input+output", "community": 3, "type": "rationale", "degree": 3}, {"id": "fix_sec_file_resume", "label": "Fix: SEC per-file resume (progress.txt) prevents duplicate shards on Ctrl+C", "community": 3, "type": "rationale", "degree": 3}, {"id": "fix_phase_shard_packing", "label": "Fix: one ShardWriter per phase packs full 50M shards (no tiny partial shards)", "community": 3, "type": "rationale", "degree": 2}], "edges": [{"source": "finsight_ai", "target": "gpt2_774m", "relation": "references", "confidence": "EXTRACTED"}, {"source": "finsight_ai", "target": "local_iran_constraint", "relation": "rationale_for", "confidence": "EXTRACTED"}, {"source": "finsight_ai", "target": "nanogpt_base", "relation": "references", "confidence": "EXTRACTED"}, {"source": "finsight_ai", "target": "neo4j_kg", "relation": "references", "confidence": "EXTRACTED"}, {"source": "finsight_ai", "target": "whisper_stt", "relation": "references", "confidence": "EXTRACTED"}, {"source": "paper_multiagent", "target": "finsight_ai", "relation": "references", "confidence": "INFERRED"}, {"source": "pouyan", "target": "finsight_ai", "relation": "rationale_for", "confidence": "EXTRACTED"}, {"source": "nanogpt_base", "target": "train_gpt2_py", "relation": "references", "confidence": "EXTRACTED"}, {"source": "concept_chinchilla", "target": "gpt2_774m", "relation": "rationale_for", "confidence": "EXTRACTED"}, {"source": "concept_moe_mtp", "target": "gpt2_774m", "relation": "conceptually_related_to", "confidence": "EXTRACTED"}, {"source": "gpt2_774m", "target": "gpt2_config", "relation": "references", "confidence": "EXTRACTED"}, {"source": "gpt2_774m", "target": "hyperparams_774m", "relation": "references", "confidence": "EXTRACTED"}, {"source": "inference_pipeline", "target": "gpt2_774m", "relation": "calls", "confidence": "EXTRACTED"}, {"source": "paper_gpt3", "target": "gpt2_774m", "relation": "rationale_for", "confidence": "EXTRACTED"}, {"source": "vram_budget", "target": "gpt2_774m", "relation": "conceptually_related_to", "confidence": "EXTRACTED"}, {"source": "concept_gqa", "target": "gpt2_config", "relation": "references", "confidence": "EXTRACTED"}, {"source": "train_gpt2_py", "target": "gpt2_config", "relation": "references", "confidence": "EXTRACTED"}, {"source": "concept_chinchilla", "target": "hyperparams_774m", "relation": "rationale_for", "confidence": "EXTRACTED"}, {"source": "laptop_auto_detect", "target": "rtx4050_laptop", "relation": "references", "confidence": "EXTRACTED"}, {"source": "train_gpt2_py", "target": "laptop_auto_detect", "relation": "references", "confidence": "EXTRACTED"}, {"source": "train_gpt2_py", "target": "torch_compile_fix", "relation": "references", "confidence": "EXTRACTED"}, {"source": "concept_qlora", "target": "rtx4050_laptop", "relation": "rationale_for", "confidence": "EXTRACTED"}, {"source": "cpu_tokenization_rule", "target": "rtx4050_laptop", "relation": "rationale_for", "confidence": "EXTRACTED"}, {"source": "vram_budget", "target": "rtx4050_laptop", "relation": "rationale_for", "confidence": "EXTRACTED"}, {"source": "concept_galore", "target": "rented_server", "relation": "rationale_for", "confidence": "EXTRACTED"}, {"source": "rented_server", "target": "train_gpt2_py", "relation": "references", "confidence": "EXTRACTED"}, {"source": "upload_rsync", "target": "rented_server", "relation": "references", "confidence": "EXTRACTED"}, {"source": "vram_budget", "target": "whisper_stt", "relation": "conceptually_related_to", "confidence": "EXTRACTED"}, {"source": "cpu_tokenization_rule", "target": "upload_rsync", "relation": "rationale_for", "confidence": "EXTRACTED"}, {"source": "concept_flashattn", "target": "train_gpt2_py", "relation": "rationale_for", "confidence": "EXTRACTED"}, {"source": "concept_gqa", "target": "train_gpt2_py", "relation": "rationale_for", "confidence": "EXTRACTED"}, {"source": "concept_rope", "target": "train_gpt2_py", "relation": "rationale_for", "confidence": "EXTRACTED"}, {"source": "concept_swiglu", "target": "train_gpt2_py", "relation": "rationale_for", "confidence": "EXTRACTED"}, {"source": "phase1_financial", "target": "train_gpt2_py", "relation": "references", "confidence": "EXTRACTED"}, {"source": "tokenize_finsight_py", "target": "blocker_tokenizer", "relation": "references", "confidence": "EXTRACTED"}, {"source": "tokenize_finsight_py", "target": "ds_alpaca", "relation": "shares_data_with", "confidence": "EXTRACTED"}, {"source": "tokenize_finsight_py", "target": "ds_naab", "relation": "shares_data_with", "confidence": "EXTRACTED"}, {"source": "tokenize_finsight_py", "target": "ds_parsinlu", "relation": "shares_data_with", "confidence": "EXTRACTED"}, {"source": "tokenize_finsight_py", "target": "ds_phrasebank", "relation": "shares_data_with", "confidence": "EXTRACTED"}, {"source": "tokenize_finsight_py", "target": "ds_qa10k", "relation": "shares_data_with", "confidence": "EXTRACTED"}, {"source": "tokenize_finsight_py", "target": "ds_sec", "relation": "shares_data_with", "confidence": "EXTRACTED"}, {"source": "tokenize_finsight_py", "target": "ds_sujet", "relation": "shares_data_with", "confidence": "EXTRACTED"}, {"source": "tokenize_finsight_py", "target": "tokens_shards", "relation": "shares_data_with", "confidence": "EXTRACTED"}, {"source": "check_datasets_py", "target": "ds_sujet", "relation": "references", "confidence": "EXTRACTED"}, {"source": "fix_a_inputs_field", "target": "check_datasets_py", "relation": "references", "confidence": "INFERRED"}, {"source": "download_whisper_py", "target": "whisper_stt", "relation": "references", "confidence": "EXTRACTED"}, {"source": "blocker_tokenizer", "target": "bug_a_sujet", "relation": "references", "confidence": "EXTRACTED"}, {"source": "blocker_tokenizer", "target": "bug_b_parquet_batch", "relation": "references", "confidence": "EXTRACTED"}, {"source": "fix_c_diagnostic", "target": "blocker_tokenizer", "relation": "rationale_for", "confidence": "EXTRACTED"}, {"source": "bug_a_sujet", "target": "ds_sujet", "relation": "references", "confidence": "EXTRACTED"}, {"source": "fix_a_inputs_field", "target": "bug_a_sujet", "relation": "rationale_for", "confidence": "EXTRACTED"}, {"source": "bug_b_parquet_batch", "target": "ds_sec", "relation": "references", "confidence": "EXTRACTED"}, {"source": "fix_b_small_batch", "target": "bug_b_parquet_batch", "relation": "rationale_for", "confidence": "EXTRACTED"}, {"source": "phase1_financial", "target": "ds_sujet", "relation": "shares_data_with", "confidence": "EXTRACTED"}, {"source": "phase1_financial", "target": "ds_alpaca", "relation": "shares_data_with", "confidence": "EXTRACTED"}, {"source": "phase2_sft", "target": "ds_alpaca", "relation": "shares_data_with", "confidence": "EXTRACTED"}, {"source": "phase1_financial", "target": "ds_qa10k", "relation": "shares_data_with", "confidence": "EXTRACTED"}, {"source": "phase1_financial", "target": "ds_phrasebank", "relation": "shares_data_with", "confidence": "EXTRACTED"}, {"source": "phase1_financial", "target": "ds_sec", "relation": "shares_data_with", "confidence": "EXTRACTED"}, {"source": "phase3_persian", "target": "ds_naab", "relation": "shares_data_with", "confidence": "EXTRACTED"}, {"source": "whisper_stt", "target": "ds_naab", "relation": "conceptually_related_to", "confidence": "INFERRED"}, {"source": "phase3_persian", "target": "ds_parsinlu", "relation": "shares_data_with", "confidence": "EXTRACTED"}, {"source": "concept_galore", "target": "phase1_financial", "relation": "references", "confidence": "EXTRACTED"}, {"source": "phase1_financial", "target": "dataloaderlite", "relation": "references", "confidence": "EXTRACTED"}, {"source": "phase1_financial", "target": "phase2_sft", "relation": "references", "confidence": "INFERRED"}, {"source": "concept_grpo", "target": "phase2_sft", "relation": "references", "confidence": "EXTRACTED"}, {"source": "concept_qlora", "target": "phase2_sft", "relation": "rationale_for", "confidence": "EXTRACTED"}, {"source": "phase2_sft", "target": "phase3_persian", "relation": "references", "confidence": "INFERRED"}, {"source": "phase2_sft", "target": "sft_format", "relation": "references", "confidence": "EXTRACTED"}, {"source": "phase3_persian", "target": "catastrophic_forgetting", "relation": "rationale_for", "confidence": "EXTRACTED"}, {"source": "phase3_persian", "target": "dataloaderlite", "relation": "references", "confidence": "EXTRACTED"}, {"source": "sft_format", "target": "structured_output", "relation": "conceptually_related_to", "confidence": "INFERRED"}, {"source": "dataloaderlite", "target": "tokens_shards", "relation": "shares_data_with", "confidence": "EXTRACTED"}, {"source": "tokens_shards", "target": "upload_rsync", "relation": "shares_data_with", "confidence": "EXTRACTED"}, {"source": "inference_pipeline", "target": "whisper_stt", "relation": "calls", "confidence": "EXTRACTED"}, {"source": "concept_rag", "target": "neo4j_kg", "relation": "rationale_for", "confidence": "EXTRACTED"}, {"source": "concept_search_r1", "target": "neo4j_kg", "relation": "rationale_for", "confidence": "EXTRACTED"}, {"source": "neo4j_kg", "target": "get_company_context", "relation": "references", "confidence": "EXTRACTED"}, {"source": "neo4j_kg", "target": "neo4j_schema", "relation": "references", "confidence": "EXTRACTED"}, {"source": "get_company_context", "target": "neo4j_schema", "relation": "references", "confidence": "EXTRACTED"}, {"source": "inference_pipeline", "target": "get_company_context", "relation": "calls", "confidence": "EXTRACTED"}, {"source": "concept_speculative", "target": "inference_pipeline", "relation": "rationale_for", "confidence": "EXTRACTED"}, {"source": "fastapi_server", "target": "inference_pipeline", "relation": "references", "confidence": "INFERRED"}, {"source": "inference_pipeline", "target": "structured_output", "relation": "references", "confidence": "EXTRACTED"}, {"source": "fastapi_server", "target": "structured_output", "relation": "references", "confidence": "EXTRACTED"}, {"source": "structured_output", "target": "concept_ares", "relation": "conceptually_related_to", "confidence": "EXTRACTED"}, {"source": "concept_mla", "target": "concept_rope", "relation": "conceptually_related_to", "confidence": "EXTRACTED"}, {"source": "concept_rope", "target": "paper_rope", "relation": "cites", "confidence": "EXTRACTED"}, {"source": "concept_swiglu", "target": "paper_swiglu", "relation": "cites", "confidence": "EXTRACTED"}, {"source": "concept_gqa", "target": "concept_mla", "relation": "semantically_similar_to", "confidence": "INFERRED"}, {"source": "concept_gqa", "target": "paper_gqa", "relation": "cites", "confidence": "EXTRACTED"}, {"source": "concept_flashattn", "target": "paper_flash2", "relation": "cites", "confidence": "EXTRACTED"}, {"source": "concept_flashattn", "target": "paper_flash3", "relation": "cites", "confidence": "EXTRACTED"}, {"source": "concept_mamba", "target": "concept_flashattn", "relation": "semantically_similar_to", "confidence": "INFERRED"}, {"source": "concept_chinchilla", "target": "paper_chinchilla", "relation": "cites", "confidence": "EXTRACTED"}, {"source": "concept_galore", "target": "concept_qlora", "relation": "semantically_similar_to", "confidence": "INFERRED"}, {"source": "concept_galore", "target": "paper_galore", "relation": "cites", "confidence": "EXTRACTED"}, {"source": "concept_qlora", "target": "paper_qlora", "relation": "cites", "confidence": "EXTRACTED"}, {"source": "concept_mla", "target": "paper_deepseek_v4", "relation": "cites", "confidence": "EXTRACTED"}, {"source": "paper_deepseek_r1", "target": "concept_grpo", "relation": "references", "confidence": "EXTRACTED"}, {"source": "concept_moe_mtp", "target": "paper_deepseek_v3", "relation": "cites", "confidence": "EXTRACTED"}, {"source": "concept_speculative", "target": "paper_eagle3", "relation": "cites", "confidence": "EXTRACTED"}, {"source": "concept_mamba", "target": "paper_mamba", "relation": "cites", "confidence": "EXTRACTED"}, {"source": "concept_rag", "target": "paper_graphrag", "relation": "cites", "confidence": "EXTRACTED"}, {"source": "concept_rag", "target": "paper_rag", "relation": "cites", "confidence": "EXTRACTED"}, {"source": "concept_search_r1", "target": "paper_search_r1", "relation": "cites", "confidence": "EXTRACTED"}, {"source": "concept_ares", "target": "paper_ares", "relation": "cites", "confidence": "EXTRACTED"}, {"source": "paper_gpt3", "target": "paper_chinchilla", "relation": "references", "confidence": "EXTRACTED"}, {"source": "fix_alpaca_empty_text", "target": "blocker_tokenizer", "relation": "rationale_for", "confidence": "EXTRACTED"}, {"source": "fix_alpaca_empty_text", "target": "ds_alpaca", "relation": "references", "confidence": "EXTRACTED"}, {"source": "fix_alpaca_empty_text", "target": "tokenize_finsight_py", "relation": "references", "confidence": "EXTRACTED"}, {"source": "fix_sec_file_resume", "target": "ds_sec", "relation": "references", "confidence": "EXTRACTED"}, {"source": "fix_sec_file_resume", "target": "tokens_shards", "relation": "references", "confidence": "EXTRACTED"}, {"source": "fix_sec_file_resume", "target": "tokenize_finsight_py", "relation": "references", "confidence": "EXTRACTED"}, {"source": "fix_phase_shard_packing", "target": "tokens_shards", "relation": "references", "confidence": "EXTRACTED"}, {"source": "fix_phase_shard_packing", "target": "tokenize_finsight_py", "relation": "references", "confidence": "EXTRACTED"}]};
-const PALETTE = ["#e6194b", "#3cb44b", "#4363d8", "#f58231", "#911eb4", "#42d4f4", "#f032e6", "#bfef45", "#fabed4", "#469990", "#dcbeff", "#9a6324", "#fffac8", "#800000", "#aaffc3", "#808000", "#ffd8b1", "#000075", "#a9a9a9", "#ffffff"];
-const LABELS = {};
-const color = c => PALETTE[((c % PALETTE.length) + PALETTE.length) % PALETTE.length];
-
-const communities = [...new Set(DATA.nodes.map(n => n.community))].sort((a,b)=>a-b);
-const legend = document.getElementById('legend');
-communities.forEach(c => {
-  const d = document.createElement('div'); d.className='legend-item';
-  d.innerHTML = `<span class="swatch" style="background:${color(c)}"></span>` +
-                `<span>${LABELS[c] || ('Community '+c)}</span>`;
-  legend.appendChild(d);
-});
+const DATA = {"nodes": [{"id": "finsight_ai", "label": "FinSight AI", "c": 0, "t": "concept", "loc": "L8-11", "rat": "", "deg": 7}, {"id": "pouyan", "label": "Pouyan (builder)", "c": 0, "t": "concept", "loc": "L8", "rat": "", "deg": 1}, {"id": "nanogpt_base", "label": "Karpathy nanoGPT base", "c": 0, "t": "concept", "loc": "L13", "rat": "", "deg": 2}, {"id": "local_iran_constraint", "label": "100% Local Inference in Iran (no foreign APIs)", "c": 0, "t": "rationale", "loc": "L11,L604", "rat": "", "deg": 1}, {"id": "gpt2_774m", "label": "GPT-2 774M Model", "c": 0, "t": "concept", "loc": "L60,L177-213", "rat": "", "deg": 8}, {"id": "gpt2_config", "label": "GPT2Config (n_layer=36,n_head=20,n_embd=1280,block_size=1024,vocab=50304)", "c": 2, "t": "code", "loc": "L181-187", "rat": "", "deg": 3}, {"id": "hyperparams_774m", "label": "774M Hyperparameters (lr=3e-4, warmup=3000, max_steps=200k, batch=524288)", "c": 0, "t": "code", "loc": "L189-194", "rat": "", "deg": 2}, {"id": "laptop_auto_detect", "label": "Laptop Auto-Detect Mode (RTX 4050 → B=1,T=512,20 steps)", "c": 4, "t": "code", "loc": "L196-205", "rat": "", "deg": 2}, {"id": "torch_compile_fix", "label": "torch.compile generation fix (use uncompiled_model for gen)", "c": 2, "t": "code", "loc": "L207-213", "rat": "", "deg": 1}, {"id": "rtx4050_laptop", "label": "RTX 4050 Laptop (6GB VRAM, i7-13th, 16GB RAM)", "c": 4, "t": "concept", "loc": "L38-50", "rat": "", "deg": 4}, {"id": "rented_server", "label": "Rented Server (H200 80GB / A100 40GB)", "c": 4, "t": "concept", "loc": "L50,L151-159", "rat": "", "deg": 3}, {"id": "vram_budget", "label": "6GB VRAM Inference Budget (~4.4GB used)", "c": 0, "t": "rationale", "loc": "L38-41,L605", "rat": "", "deg": 3}, {"id": "cpu_tokenization_rule", "label": "Tokenize on Laptop CPU (free, overnight)", "c": 4, "t": "rationale", "loc": "L52-53,L606-607", "rat": "", "deg": 2}, {"id": "train_gpt2_py", "label": "train_gpt2.py", "c": 2, "t": "code", "loc": "L145,L180", "rat": "", "deg": 10}, {"id": "tokenize_finsight_py", "label": "tokenize_finsight.py (FIXED — was HAS BUGS)", "c": 1, "t": "code", "loc": "L146,L450", "rat": "", "deg": 12}, {"id": "check_datasets_py", "label": "check_datasets.py (working)", "c": 3, "t": "code", "loc": "L147", "rat": "", "deg": 2}, {"id": "download_whisper_py", "label": "download_whisper.py (working)", "c": 0, "t": "code", "loc": "L148", "rat": "", "deg": 1}, {"id": "blocker_tokenizer", "label": "RESOLVED: Tokenizer empty-shard bug (was: produces 0 tokens)", "c": 3, "t": "concept", "loc": "L68-69", "rat": "", "deg": 5}, {"id": "bug_a_sujet", "label": "Bug A: Sujet Finance zero tokens (user_prompt is null)", "c": 3, "t": "concept", "loc": "L71-76,L452-472", "rat": "", "deg": 3}, {"id": "fix_a_inputs_field", "label": "Fix A: use `inputs` field for Sujet Finance", "c": 3, "t": "rationale", "loc": "L74-76,L463-472", "rat": "", "deg": 2}, {"id": "bug_b_parquet_batch", "label": "Bug B: SEC parquet batch size hangs on 50K+ word docs", "c": 3, "t": "concept", "loc": "L77-81,L474-481", "rat": "", "deg": 3}, {"id": "fix_b_small_batch", "label": "Fix B: reduce TOKENIZER_BATCH to 4-8 for parquet", "c": 3, "t": "rationale", "loc": "L80-81,L479-481", "rat": "", "deg": 1}, {"id": "fix_c_diagnostic", "label": "Fix C: add diagnostic first-3-rows sampling", "c": 3, "t": "rationale", "loc": "L483-489", "rat": "", "deg": 1}, {"id": "ds_sujet", "label": "Sujet Finance dataset (177K rows)", "c": 3, "t": "concept", "loc": "L107-108,L167", "rat": "", "deg": 4}, {"id": "ds_alpaca", "label": "Finance Alpaca dataset (68K rows)", "c": 1, "t": "concept", "loc": "L109-110,L168", "rat": "", "deg": 4}, {"id": "ds_qa10k", "label": "Financial QA 10K dataset (7K rows)", "c": 1, "t": "concept", "loc": "L111-112,L169", "rat": "", "deg": 2}, {"id": "ds_phrasebank", "label": "Financial PhraseBank dataset (9.5K+2.4K)", "c": 1, "t": "concept", "loc": "L113-115,L170", "rat": "", "deg": 2}, {"id": "ds_sec", "label": "PleIAs/SEC dataset (21.2GB, 32 parquet, 1993-2024)", "c": 3, "t": "concept", "loc": "L101-103,L171", "rat": "", "deg": 4}, {"id": "ds_naab", "label": "Naab Persian dataset (126x1GB txt, cap 30 files)", "c": 1, "t": "concept", "loc": "L124-126,L172", "rat": "", "deg": 3}, {"id": "ds_parsinlu", "label": "ParsiNLU en-fa dataset (translation dict)", "c": 1, "t": "concept", "loc": "L127-130,L173", "rat": "", "deg": 2}, {"id": "ds_adaptllm", "label": "AdaptLLM datasets (EVAL ONLY)", "c": 8, "t": "concept", "loc": "L116-121", "rat": "", "deg": 1}, {"id": "phase1_financial", "label": "Phase 1: Financial Pretraining (~9.1B tokens, 55-85h)", "c": 1, "t": "concept", "loc": "L219-223", "rat": "", "deg": 9}, {"id": "phase2_sft", "label": "Phase 2: SFT (Supervised Fine-Tuning)", "c": 1, "t": "concept", "loc": "L225-229", "rat": "", "deg": 6}, {"id": "phase3_persian", "label": "Phase 3: Persian Training (~8B tokens + 15% replay)", "c": 1, "t": "concept", "loc": "L231-234", "rat": "", "deg": 5}, {"id": "catastrophic_forgetting", "label": "Catastrophic Forgetting Prevention (15% financial replay)", "c": 1, "t": "rationale", "loc": "L233", "rat": "", "deg": 1}, {"id": "sft_format", "label": "SFT chat format (System/User/Assistant, mask non-assistant)", "c": 6, "t": "code", "loc": "L227-229", "rat": "", "deg": 2}, {"id": "tokens_shards", "label": ".npy Token Shards (50M each, ~346 total, ~34.6GB)", "c": 1, "t": "concept", "loc": "L132-134,L570-583", "rat": "", "deg": 5}, {"id": "dataloaderlite", "label": "DataLoaderLite (shard streaming)", "c": 1, "t": "code", "loc": "L223,L234", "rat": "", "deg": 3}, {"id": "upload_rsync", "label": "rsync shard upload (35GB shards vs 160GB raw)", "c": 4, "t": "code", "loc": "L580-583,L607", "rat": "", "deg": 3}, {"id": "whisper_stt", "label": "Whisper Persian STT (medium, ~2.8GB)", "c": 0, "t": "concept", "loc": "L40,L546-547", "rat": "", "deg": 5}, {"id": "neo4j_kg", "label": "Neo4j Knowledge Graph (company context)", "c": 5, "t": "concept", "loc": "L9,L493-536", "rat": "", "deg": 5}, {"id": "neo4j_schema", "label": "Neo4j Schema (Company/Person/Risk/Metric nodes + rels)", "c": 5, "t": "code", "loc": "L498-520", "rat": "", "deg": 2}, {"id": "get_company_context", "label": "get_company_context() Cypher query", "c": 5, "t": "code", "loc": "L527-535", "rat": "", "deg": 3}, {"id": "inference_pipeline", "label": "Inference Pipeline analyze(audio, company)", "c": 6, "t": "code", "loc": "L540-566", "rat": "", "deg": 6}, {"id": "fastapi_server", "label": "FastAPI Server + UI output", "c": 6, "t": "concept", "loc": "L35", "rat": "", "deg": 2}, {"id": "structured_output", "label": "Structured Thesis Output (Assumptions/Risks/StressTest/Verdict)", "c": 6, "t": "concept", "loc": "L29-33", "rat": "", "deg": 4}, {"id": "concept_rope", "label": "RoPE (Rotary Position Embeddings)", "c": 2, "t": "concept", "loc": "L260-272", "rat": "", "deg": 3}, {"id": "concept_swiglu", "label": "SwiGLU activation", "c": 2, "t": "concept", "loc": "L274-292", "rat": "", "deg": 2}, {"id": "concept_gqa", "label": "GQA (Grouped Query Attention, n_kv=5)", "c": 2, "t": "concept", "loc": "L294-309", "rat": "", "deg": 4}, {"id": "concept_flashattn", "label": "FlashAttention (sdpa, FA2/FA3)", "c": 7, "t": "concept", "loc": "L244-258", "rat": "", "deg": 4}, {"id": "concept_chinchilla", "label": "Chinchilla Scaling Law (tokens ≈ 20×params)", "c": 0, "t": "concept", "loc": "L311-325", "rat": "", "deg": 3}, {"id": "concept_galore", "label": "GaLore (gradient low-rank projection)", "c": 4, "t": "concept", "loc": "L329-347", "rat": "", "deg": 4}, {"id": "concept_qlora", "label": "QLoRA (4-bit NF4 SFT on laptop)", "c": 4, "t": "concept", "loc": "L349-373", "rat": "", "deg": 4}, {"id": "concept_mla", "label": "MLA + CSA/HCA (DeepSeek context extension)", "c": 2, "t": "concept", "loc": "L375-386", "rat": "", "deg": 3}, {"id": "concept_grpo", "label": "GRPO reasoning training (DeepSeek R1)", "c": 1, "t": "concept", "loc": "L389-392", "rat": "", "deg": 2}, {"id": "concept_moe_mtp", "label": "MoE + Multi-Token Prediction (DeepSeek V3)", "c": 0, "t": "concept", "loc": "L393-402", "rat": "", "deg": 2}, {"id": "concept_speculative", "label": "EAGLE-3 Speculative Decoding (3x inference)", "c": 6, "t": "concept", "loc": "L404-409", "rat": "", "deg": 2}, {"id": "concept_mamba", "label": "Mamba / SSM (linear-time alternative)", "c": 7, "t": "concept", "loc": "L411-416", "rat": "", "deg": 2}, {"id": "concept_rag", "label": "RAG / GraphRAG (Neo4j as retrieval)", "c": 5, "t": "concept", "loc": "L418-423", "rat": "", "deg": 3}, {"id": "concept_search_r1", "label": "Search-R1 (RL for when-to-retrieve)", "c": 5, "t": "concept", "loc": "L425-429", "rat": "", "deg": 2}, {"id": "concept_ares", "label": "ARES Adaptive Reasoning (structured output)", "c": 6, "t": "concept", "loc": "L431-434", "rat": "", "deg": 2}, {"id": "paper_flash2", "label": "flash_attention_2.pdf", "c": 7, "t": "paper", "loc": "L244,L618", "rat": "", "deg": 1}, {"id": "paper_flash3", "label": "flash_attention_3.pdf", "c": 7, "t": "paper", "loc": "L244,L619", "rat": "", "deg": 1}, {"id": "paper_rope", "label": "rope_embeddings.pdf", "c": 2, "t": "paper", "loc": "L260,L621", "rat": "", "deg": 1}, {"id": "paper_swiglu", "label": "swiglu.pdf", "c": 2, "t": "paper", "loc": "L274,L620", "rat": "", "deg": 1}, {"id": "paper_gqa", "label": "grouped_query_attn.pdf", "c": 2, "t": "paper", "loc": "L294,L622", "rat": "", "deg": 1}, {"id": "paper_chinchilla", "label": "chinchilla_scaling.pdf", "c": 0, "t": "paper", "loc": "L311,L617", "rat": "", "deg": 2}, {"id": "paper_galore", "label": "galore.pdf", "c": 4, "t": "paper", "loc": "L329,L623", "rat": "", "deg": 1}, {"id": "paper_qlora", "label": "qlora.pdf", "c": 4, "t": "paper", "loc": "L349,L624", "rat": "", "deg": 1}, {"id": "paper_deepseek_v4", "label": "DeepSeek_V4.pdf", "c": 2, "t": "paper", "loc": "L375,L627", "rat": "", "deg": 1}, {"id": "paper_deepseek_r1", "label": "deepseek_r1.pdf", "c": 1, "t": "paper", "loc": "L388,L626", "rat": "", "deg": 1}, {"id": "paper_deepseek_v3", "label": "deepseek_v3.pdf", "c": 0, "t": "paper", "loc": "L388,L625", "rat": "", "deg": 1}, {"id": "paper_eagle3", "label": "eagle3_speculative_decoding.pdf", "c": 6, "t": "paper", "loc": "L404,L628", "rat": "", "deg": 1}, {"id": "paper_mamba", "label": "mamba.pdf", "c": 7, "t": "paper", "loc": "L411,L632", "rat": "", "deg": 1}, {"id": "paper_rag", "label": "rag_original.pdf", "c": 5, "t": "paper", "loc": "L418,L629", "rat": "", "deg": 1}, {"id": "paper_graphrag", "label": "microsoft_graphrag.pdf", "c": 5, "t": "paper", "loc": "L418,L630", "rat": "", "deg": 1}, {"id": "paper_search_r1", "label": "search_r1_rag_rl.pdf", "c": 5, "t": "paper", "loc": "L425,L631", "rat": "", "deg": 1}, {"id": "paper_ares", "label": "ares_adaptive_reasoning.pdf", "c": 6, "t": "paper", "loc": "L431,L633", "rat": "", "deg": 1}, {"id": "paper_multiagent", "label": "single_vs_multi_agent_skills.pdf", "c": 0, "t": "paper", "loc": "L436,L634", "rat": "", "deg": 1}, {"id": "paper_gpt3", "label": "gpt3_paper.pdf", "c": 0, "t": "paper", "loc": "L441,L635", "rat": "", "deg": 2}, {"id": "fix_alpaca_empty_text", "label": "Fix: Finance Alpaca text column empty → combine instruction+input+output", "c": 3, "t": "rationale", "loc": "L53-61,L112-122", "rat": "", "deg": 3}, {"id": "fix_sec_file_resume", "label": "Fix: SEC per-file resume (progress.txt) prevents duplicate shards on Ctrl+C", "c": 3, "t": "rationale", "loc": "L286-318", "rat": "", "deg": 3}, {"id": "fix_phase_shard_packing", "label": "Fix: one ShardWriter per phase packs full 50M shards (no tiny partial shards)", "c": 3, "t": "rationale", "loc": "L374-430", "rat": "", "deg": 2}], "links": [{"s": "finsight_ai", "t": "gpt2_774m", "r": "references", "conf": "EXTRACTED"}, {"s": "finsight_ai", "t": "local_iran_constraint", "r": "rationale_for", "conf": "EXTRACTED"}, {"s": "finsight_ai", "t": "nanogpt_base", "r": "references", "conf": "EXTRACTED"}, {"s": "finsight_ai", "t": "neo4j_kg", "r": "references", "conf": "EXTRACTED"}, {"s": "finsight_ai", "t": "whisper_stt", "r": "references", "conf": "EXTRACTED"}, {"s": "paper_multiagent", "t": "finsight_ai", "r": "references", "conf": "INFERRED"}, {"s": "pouyan", "t": "finsight_ai", "r": "rationale_for", "conf": "EXTRACTED"}, {"s": "nanogpt_base", "t": "train_gpt2_py", "r": "references", "conf": "EXTRACTED"}, {"s": "concept_chinchilla", "t": "gpt2_774m", "r": "rationale_for", "conf": "EXTRACTED"}, {"s": "concept_moe_mtp", "t": "gpt2_774m", "r": "conceptually_related_to", "conf": "EXTRACTED"}, {"s": "gpt2_774m", "t": "gpt2_config", "r": "references", "conf": "EXTRACTED"}, {"s": "gpt2_774m", "t": "hyperparams_774m", "r": "references", "conf": "EXTRACTED"}, {"s": "inference_pipeline", "t": "gpt2_774m", "r": "calls", "conf": "EXTRACTED"}, {"s": "paper_gpt3", "t": "gpt2_774m", "r": "rationale_for", "conf": "EXTRACTED"}, {"s": "vram_budget", "t": "gpt2_774m", "r": "conceptually_related_to", "conf": "EXTRACTED"}, {"s": "concept_gqa", "t": "gpt2_config", "r": "references", "conf": "EXTRACTED"}, {"s": "train_gpt2_py", "t": "gpt2_config", "r": "references", "conf": "EXTRACTED"}, {"s": "concept_chinchilla", "t": "hyperparams_774m", "r": "rationale_for", "conf": "EXTRACTED"}, {"s": "laptop_auto_detect", "t": "rtx4050_laptop", "r": "references", "conf": "EXTRACTED"}, {"s": "train_gpt2_py", "t": "laptop_auto_detect", "r": "references", "conf": "EXTRACTED"}, {"s": "train_gpt2_py", "t": "torch_compile_fix", "r": "references", "conf": "EXTRACTED"}, {"s": "concept_qlora", "t": "rtx4050_laptop", "r": "rationale_for", "conf": "EXTRACTED"}, {"s": "cpu_tokenization_rule", "t": "rtx4050_laptop", "r": "rationale_for", "conf": "EXTRACTED"}, {"s": "vram_budget", "t": "rtx4050_laptop", "r": "rationale_for", "conf": "EXTRACTED"}, {"s": "concept_galore", "t": "rented_server", "r": "rationale_for", "conf": "EXTRACTED"}, {"s": "rented_server", "t": "train_gpt2_py", "r": "references", "conf": "EXTRACTED"}, {"s": "upload_rsync", "t": "rented_server", "r": "references", "conf": "EXTRACTED"}, {"s": "vram_budget", "t": "whisper_stt", "r": "conceptually_related_to", "conf": "EXTRACTED"}, {"s": "cpu_tokenization_rule", "t": "upload_rsync", "r": "rationale_for", "conf": "EXTRACTED"}, {"s": "concept_flashattn", "t": "train_gpt2_py", "r": "rationale_for", "conf": "EXTRACTED"}, {"s": "concept_gqa", "t": "train_gpt2_py", "r": "rationale_for", "conf": "EXTRACTED"}, {"s": "concept_rope", "t": "train_gpt2_py", "r": "rationale_for", "conf": "EXTRACTED"}, {"s": "concept_swiglu", "t": "train_gpt2_py", "r": "rationale_for", "conf": "EXTRACTED"}, {"s": "phase1_financial", "t": "train_gpt2_py", "r": "references", "conf": "EXTRACTED"}, {"s": "tokenize_finsight_py", "t": "blocker_tokenizer", "r": "references", "conf": "EXTRACTED"}, {"s": "tokenize_finsight_py", "t": "ds_alpaca", "r": "shares_data_with", "conf": "EXTRACTED"}, {"s": "tokenize_finsight_py", "t": "ds_naab", "r": "shares_data_with", "conf": "EXTRACTED"}, {"s": "tokenize_finsight_py", "t": "ds_parsinlu", "r": "shares_data_with", "conf": "EXTRACTED"}, {"s": "tokenize_finsight_py", "t": "ds_phrasebank", "r": "shares_data_with", "conf": "EXTRACTED"}, {"s": "tokenize_finsight_py", "t": "ds_qa10k", "r": "shares_data_with", "conf": "EXTRACTED"}, {"s": "tokenize_finsight_py", "t": "ds_sec", "r": "shares_data_with", "conf": "EXTRACTED"}, {"s": "tokenize_finsight_py", "t": "ds_sujet", "r": "shares_data_with", "conf": "EXTRACTED"}, {"s": "tokenize_finsight_py", "t": "tokens_shards", "r": "shares_data_with", "conf": "EXTRACTED"}, {"s": "check_datasets_py", "t": "ds_sujet", "r": "references", "conf": "EXTRACTED"}, {"s": "fix_a_inputs_field", "t": "check_datasets_py", "r": "references", "conf": "INFERRED"}, {"s": "download_whisper_py", "t": "whisper_stt", "r": "references", "conf": "EXTRACTED"}, {"s": "blocker_tokenizer", "t": "bug_a_sujet", "r": "references", "conf": "EXTRACTED"}, {"s": "blocker_tokenizer", "t": "bug_b_parquet_batch", "r": "references", "conf": "EXTRACTED"}, {"s": "fix_c_diagnostic", "t": "blocker_tokenizer", "r": "rationale_for", "conf": "EXTRACTED"}, {"s": "bug_a_sujet", "t": "ds_sujet", "r": "references", "conf": "EXTRACTED"}, {"s": "fix_a_inputs_field", "t": "bug_a_sujet", "r": "rationale_for", "conf": "EXTRACTED"}, {"s": "bug_b_parquet_batch", "t": "ds_sec", "r": "references", "conf": "EXTRACTED"}, {"s": "fix_b_small_batch", "t": "bug_b_parquet_batch", "r": "rationale_for", "conf": "EXTRACTED"}, {"s": "phase1_financial", "t": "ds_sujet", "r": "shares_data_with", "conf": "EXTRACTED"}, {"s": "phase1_financial", "t": "ds_alpaca", "r": "shares_data_with", "conf": "EXTRACTED"}, {"s": "phase2_sft", "t": "ds_alpaca", "r": "shares_data_with", "conf": "EXTRACTED"}, {"s": "phase1_financial", "t": "ds_qa10k", "r": "shares_data_with", "conf": "EXTRACTED"}, {"s": "phase1_financial", "t": "ds_phrasebank", "r": "shares_data_with", "conf": "EXTRACTED"}, {"s": "phase1_financial", "t": "ds_sec", "r": "shares_data_with", "conf": "EXTRACTED"}, {"s": "phase3_persian", "t": "ds_naab", "r": "shares_data_with", "conf": "EXTRACTED"}, {"s": "whisper_stt", "t": "ds_naab", "r": "conceptually_related_to", "conf": "INFERRED"}, {"s": "phase3_persian", "t": "ds_parsinlu", "r": "shares_data_with", "conf": "EXTRACTED"}, {"s": "concept_galore", "t": "phase1_financial", "r": "references", "conf": "EXTRACTED"}, {"s": "phase1_financial", "t": "dataloaderlite", "r": "references", "conf": "EXTRACTED"}, {"s": "phase1_financial", "t": "phase2_sft", "r": "references", "conf": "INFERRED"}, {"s": "concept_grpo", "t": "phase2_sft", "r": "references", "conf": "EXTRACTED"}, {"s": "concept_qlora", "t": "phase2_sft", "r": "rationale_for", "conf": "EXTRACTED"}, {"s": "phase2_sft", "t": "phase3_persian", "r": "references", "conf": "INFERRED"}, {"s": "phase2_sft", "t": "sft_format", "r": "references", "conf": "EXTRACTED"}, {"s": "phase3_persian", "t": "catastrophic_forgetting", "r": "rationale_for", "conf": "EXTRACTED"}, {"s": "phase3_persian", "t": "dataloaderlite", "r": "references", "conf": "EXTRACTED"}, {"s": "sft_format", "t": "structured_output", "r": "conceptually_related_to", "conf": "INFERRED"}, {"s": "dataloaderlite", "t": "tokens_shards", "r": "shares_data_with", "conf": "EXTRACTED"}, {"s": "tokens_shards", "t": "upload_rsync", "r": "shares_data_with", "conf": "EXTRACTED"}, {"s": "inference_pipeline", "t": "whisper_stt", "r": "calls", "conf": "EXTRACTED"}, {"s": "concept_rag", "t": "neo4j_kg", "r": "rationale_for", "conf": "EXTRACTED"}, {"s": "concept_search_r1", "t": "neo4j_kg", "r": "rationale_for", "conf": "EXTRACTED"}, {"s": "neo4j_kg", "t": "get_company_context", "r": "references", "conf": "EXTRACTED"}, {"s": "neo4j_kg", "t": "neo4j_schema", "r": "references", "conf": "EXTRACTED"}, {"s": "get_company_context", "t": "neo4j_schema", "r": "references", "conf": "EXTRACTED"}, {"s": "inference_pipeline", "t": "get_company_context", "r": "calls", "conf": "EXTRACTED"}, {"s": "concept_speculative", "t": "inference_pipeline", "r": "rationale_for", "conf": "EXTRACTED"}, {"s": "fastapi_server", "t": "inference_pipeline", "r": "references", "conf": "INFERRED"}, {"s": "inference_pipeline", "t": "structured_output", "r": "references", "conf": "EXTRACTED"}, {"s": "fastapi_server", "t": "structured_output", "r": "references", "conf": "EXTRACTED"}, {"s": "structured_output", "t": "concept_ares", "r": "conceptually_related_to", "conf": "EXTRACTED"}, {"s": "concept_mla", "t": "concept_rope", "r": "conceptually_related_to", "conf": "EXTRACTED"}, {"s": "concept_rope", "t": "paper_rope", "r": "cites", "conf": "EXTRACTED"}, {"s": "concept_swiglu", "t": "paper_swiglu", "r": "cites", "conf": "EXTRACTED"}, {"s": "concept_gqa", "t": "concept_mla", "r": "semantically_similar_to", "conf": "INFERRED"}, {"s": "concept_gqa", "t": "paper_gqa", "r": "cites", "conf": "EXTRACTED"}, {"s": "concept_flashattn", "t": "paper_flash2", "r": "cites", "conf": "EXTRACTED"}, {"s": "concept_flashattn", "t": "paper_flash3", "r": "cites", "conf": "EXTRACTED"}, {"s": "concept_mamba", "t": "concept_flashattn", "r": "semantically_similar_to", "conf": "INFERRED"}, {"s": "concept_chinchilla", "t": "paper_chinchilla", "r": "cites", "conf": "EXTRACTED"}, {"s": "concept_galore", "t": "concept_qlora", "r": "semantically_similar_to", "conf": "INFERRED"}, {"s": "concept_galore", "t": "paper_galore", "r": "cites", "conf": "EXTRACTED"}, {"s": "concept_qlora", "t": "paper_qlora", "r": "cites", "conf": "EXTRACTED"}, {"s": "concept_mla", "t": "paper_deepseek_v4", "r": "cites", "conf": "EXTRACTED"}, {"s": "paper_deepseek_r1", "t": "concept_grpo", "r": "references", "conf": "EXTRACTED"}, {"s": "concept_moe_mtp", "t": "paper_deepseek_v3", "r": "cites", "conf": "EXTRACTED"}, {"s": "concept_speculative", "t": "paper_eagle3", "r": "cites", "conf": "EXTRACTED"}, {"s": "concept_mamba", "t": "paper_mamba", "r": "cites", "conf": "EXTRACTED"}, {"s": "concept_rag", "t": "paper_graphrag", "r": "cites", "conf": "EXTRACTED"}, {"s": "concept_rag", "t": "paper_rag", "r": "cites", "conf": "EXTRACTED"}, {"s": "concept_search_r1", "t": "paper_search_r1", "r": "cites", "conf": "EXTRACTED"}, {"s": "concept_ares", "t": "paper_ares", "r": "cites", "conf": "EXTRACTED"}, {"s": "paper_gpt3", "t": "paper_chinchilla", "r": "references", "conf": "EXTRACTED"}, {"s": "fix_alpaca_empty_text", "t": "blocker_tokenizer", "r": "rationale_for", "conf": "EXTRACTED"}, {"s": "fix_alpaca_empty_text", "t": "ds_alpaca", "r": "references", "conf": "EXTRACTED"}, {"s": "fix_alpaca_empty_text", "t": "tokenize_finsight_py", "r": "references", "conf": "EXTRACTED"}, {"s": "fix_sec_file_resume", "t": "ds_sec", "r": "references", "conf": "EXTRACTED"}, {"s": "fix_sec_file_resume", "t": "tokens_shards", "r": "references", "conf": "EXTRACTED"}, {"s": "fix_sec_file_resume", "t": "tokenize_finsight_py", "r": "references", "conf": "EXTRACTED"}, {"s": "fix_phase_shard_packing", "t": "tokens_shards", "r": "references", "conf": "EXTRACTED"}, {"s": "fix_phase_shard_packing", "t": "tokenize_finsight_py", "r": "references", "conf": "EXTRACTED"}], "communities": {}};
+const PALETTE = ['#4c9aff','#f2cc60','#7ee787','#ff7b72','#d2a8ff','#ffa657','#56d4dd','#f778ba','#a5d6ff','#85e89d','#ffab70','#b392f0'];
+const commName = (c)=> (DATA.communities && DATA.communities[c]) ? DATA.communities[c] : ('Community '+c);
+const color = (c)=> PALETTE[c % PALETTE.length];
 
 const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
-const tip = document.getElementById('tip');
-let W, H;
-function resize() { W = cv.width = cv.clientWidth; H = cv.height = cv.clientHeight; }
-window.addEventListener('resize', resize);
+let W,H,DPR;
+function resize(){ DPR=window.devicePixelRatio||1; W=innerWidth; H=innerHeight; cv.width=W*DPR; cv.height=H*DPR; cv.style.width=W+'px'; cv.style.height=H+'px'; ctx.setTransform(DPR,0,0,DPR,0,0); }
+addEventListener('resize', ()=>{resize();draw();}); resize();
 
-const nodes = DATA.nodes.map((n,i) => ({
-  ...n,
-  x: Math.cos(i) * 250 + (Math.random()-0.5)*60,
-  y: Math.sin(i) * 250 + (Math.random()-0.5)*60,
-  vx:0, vy:0, r: 4 + Math.sqrt(n.degree) * 2.2
-}));
-const idx = {}; nodes.forEach((n,i)=> idx[n.id]=i);
-const edges = DATA.edges.map(e => ({ s: idx[e.source], t: idx[e.target],
-                                      relation:e.relation, confidence:e.confidence }))
-                        .filter(e => e.s!=null && e.t!=null);
+const nodes = DATA.nodes.map(n=>({...n, x:W/2+(Math.random()-.5)*600, y:H/2+(Math.random()-.5)*600, vx:0, vy:0, fixed:false, r: 5+Math.sqrt(n.deg)*2.4}));
+const idx = {}; nodes.forEach((n,i)=>idx[n.id]=i);
+const links = DATA.links.filter(l=>idx[l.s]!=null && idx[l.t]!=null).map(l=>({s:idx[l.s], t:idx[l.t], r:l.r, conf:l.conf}));
+const adj = nodes.map(()=>[]);
+links.forEach(l=>{ adj[l.s].push(l.t); adj[l.t].push(l.s); });
 
-let view = { x:0, y:0, k:1 };
-const K = 90;
-let alpha = 1.0;
+// camera
+let scale=0.9, ox=0, oy=0;
+function fit(){
+  let minx=1e9,miny=1e9,maxx=-1e9,maxy=-1e9;
+  nodes.forEach(n=>{minx=Math.min(minx,n.x);miny=Math.min(miny,n.y);maxx=Math.max(maxx,n.x);maxy=Math.max(maxy,n.y);});
+  const w=maxx-minx||1, h=maxy-miny||1;
+  scale=Math.min(W/(w+160), H/(h+160), 1.6);
+  ox=W/2-(minx+w/2)*scale; oy=H/2-(miny+h/2)*scale;
+}
+const sx=(x)=>x*scale+ox, sy=(y)=>y*scale+oy;
+const wx=(px)=>(px-ox)/scale, wy=(py)=>(py-oy)/scale;
 
-function stepSim() {
-  for (let i=0;i<nodes.length;i++) {
-    const a = nodes[i];
-    for (let j=i+1;j<nodes.length;j++) {
-      const b = nodes[j];
-      let dx=a.x-b.x, dy=a.y-b.y, d2=dx*dx+dy*dy || 0.01;
-      let d=Math.sqrt(d2), f=(K*K)/d2;
-      let fx=(dx/d)*f, fy=(dy/d)*f;
+// physics (force-directed)
+let alpha=1.0, frozen=false;
+const off = new Set(); // hidden communities
+function visible(n){ return !off.has(n.c); }
+function step(){
+  if(frozen||alpha<0.005) return;
+  for(let i=0;i<nodes.length;i++){
+    const a=nodes[i]; if(!visible(a))continue;
+    for(let j=i+1;j<nodes.length;j++){
+      const b=nodes[j]; if(!visible(b))continue;
+      let dx=a.x-b.x, dy=a.y-b.y, d2=dx*dx+dy*dy+0.01; let d=Math.sqrt(d2);
+      let f=(a.c===b.c?2600:5200)/d2;
+      let fx=dx/d*f, fy=dy/d*f;
       a.vx+=fx; a.vy+=fy; b.vx-=fx; b.vy-=fy;
     }
   }
-  for (const e of edges) {
-    const a=nodes[e.s], b=nodes[e.t];
-    let dx=a.x-b.x, dy=a.y-b.y, d=Math.sqrt(dx*dx+dy*dy)||0.01;
-    let f=(d*d)/K, fx=(dx/d)*f, fy=(dy/d)*f;
-    a.vx-=fx; a.vy-=fy; b.vx+=fx; b.vy+=fy;
-  }
-  for (const n of nodes) {
-    if (n.fixed) { n.vx=0; n.vy=0; continue; }
-    n.x += Math.max(-8,Math.min(8,n.vx))*alpha*0.02;
-    n.y += Math.max(-8,Math.min(8,n.vy))*alpha*0.02;
-    n.vx*=0.85; n.vy*=0.85;
-  }
-  alpha *= 0.997; if (alpha<0.03) alpha=0.03;
+  links.forEach(l=>{
+    const a=nodes[l.s], b=nodes[l.t]; if(!visible(a)||!visible(b))return;
+    let dx=b.x-a.x, dy=b.y-a.y, d=Math.sqrt(dx*dx+dy*dy)||1;
+    let want = a.c===b.c?90:170;
+    let f=(d-want)*0.02;
+    let fx=dx/d*f, fy=dy/d*f;
+    a.vx+=fx; a.vy+=fy; b.vx-=fx; b.vy-=fy;
+  });
+  nodes.forEach(n=>{
+    if(n.fixed||!visible(n)){n.vx=0;n.vy=0;return;}
+    n.vx*=0.86; n.vy*=0.86;
+    n.x+=n.vx*alpha; n.y+=n.vy*alpha;
+  });
+  alpha*=0.992;
 }
 
-function toScreen(n) { return { x:(n.x*view.k)+view.x+W/2, y:(n.y*view.k)+view.y+H/2 }; }
-function draw() {
+let sel=-1, hover=-1;
+function neighbors(i){ const s=new Set(adj[i]); s.add(i); return s; }
+function draw(){
   ctx.clearRect(0,0,W,H);
-  ctx.lineWidth=0.6;
-  for (const e of edges) {
-    const a=toScreen(nodes[e.s]), b=toScreen(nodes[e.t]);
-    ctx.strokeStyle = e.confidence==='INFERRED' ? 'rgba(255,200,80,0.25)'
-                    : e.confidence==='AMBIGUOUS' ? 'rgba(255,80,80,0.22)'
-                    : 'rgba(140,150,170,0.22)';
-    ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.stroke();
-  }
-  for (const n of nodes) {
-    const p=toScreen(n);
-    ctx.beginPath(); ctx.arc(p.x,p.y, n.r*view.k, 0, 6.2832);
-    ctx.fillStyle=color(n.community); ctx.fill();
-    ctx.lineWidth=0.8; ctx.strokeStyle='rgba(0,0,0,0.5)'; ctx.stroke();
-    if (n.r*view.k > 7 || view.k > 1.4) {
-      ctx.fillStyle='#cdd4df'; ctx.font=`${Math.max(9,10*view.k)}px Segoe UI`;
-      ctx.fillText(n.label.slice(0,28), p.x+n.r*view.k+3, p.y+3);
+  const hl = sel>=0 ? neighbors(sel) : (hover>=0?neighbors(hover):null);
+  // edges
+  ctx.lineWidth=1;
+  links.forEach(l=>{
+    const a=nodes[l.s], b=nodes[l.t]; if(!visible(a)||!visible(b))return;
+    const on = hl ? (hl.has(l.s)&&hl.has(l.t)) : false;
+    ctx.strokeStyle = hl ? (on?'rgba(180,200,230,.8)':'rgba(120,130,145,.06)') : (l.conf==='INFERRED'?'rgba(140,150,170,.28)':'rgba(140,150,170,.5)');
+    if(l.conf==='INFERRED'){ ctx.setLineDash([4,3]); } else { ctx.setLineDash([]); }
+    ctx.beginPath(); ctx.moveTo(sx(a.x),sy(a.y)); ctx.lineTo(sx(b.x),sy(b.y)); ctx.stroke();
+  });
+  ctx.setLineDash([]);
+  // nodes
+  nodes.forEach((n,i)=>{
+    if(!visible(n))return;
+    const dim = hl && !hl.has(i);
+    const R=n.r*Math.max(scale,.5);
+    ctx.globalAlpha = dim?0.18:1;
+    ctx.beginPath(); ctx.arc(sx(n.x),sy(n.y),R,0,7);
+    ctx.fillStyle=color(n.c); ctx.fill();
+    if(i===sel){ ctx.lineWidth=2.5; ctx.strokeStyle='#fff'; ctx.stroke(); }
+    if((n.deg>=4 || i===sel || i===hover || scale>1.3) && !dim){
+      ctx.globalAlpha=1; ctx.fillStyle='#e6edf3'; ctx.font='11px sans-serif';
+      const lab=n.label.length>30?n.label.slice(0,29)+'…':n.label;
+      ctx.fillText(lab, sx(n.x)+R+3, sy(n.y)+4);
     }
-  }
+  });
+  ctx.globalAlpha=1;
 }
-function loop() { stepSim(); draw(); requestAnimationFrame(loop); }
-resize(); loop();
+function loop(){ step(); draw(); requestAnimationFrame(loop); } loop();
 
-let drag=null, pan=null;
-function pick(mx,my) {
-  for (let i=nodes.length-1;i>=0;i--) {
-    const p=toScreen(nodes[i]); const dx=mx-p.x, dy=my-p.y;
-    if (dx*dx+dy*dy <= (nodes[i].r*view.k+3)**2) return i;
-  }
-  return -1;
+// legend
+const legrows=document.getElementById('legrows');
+[...new Set(nodes.map(n=>n.c))].sort((a,b)=>a-b).forEach(c=>{
+  const row=document.createElement('div'); row.className='row';
+  row.innerHTML='<span class="dot" style="background:'+color(c)+'"></span>'+commName(c);
+  row.onclick=()=>{ if(off.has(c))off.delete(c); else off.add(c); row.classList.toggle('off'); alpha=Math.max(alpha,.3); };
+  legrows.appendChild(row);
+});
+
+// picking
+function pick(px,py){
+  let best=-1,bd=1e9;
+  for(let i=0;i<nodes.length;i++){ const n=nodes[i]; if(!visible(n))continue;
+    const dx=sx(n.x)-px, dy=sy(n.y)-py, d=dx*dx+dy*dy; const R=(n.r*Math.max(scale,.5)+4);
+    if(d<R*R && d<bd){bd=d;best=i;} }
+  return best;
 }
-cv.addEventListener('mousedown', ev => {
-  const i=pick(ev.clientX-cv.getBoundingClientRect().left, ev.clientY);
-  if (i>=0) { drag=i; nodes[i].fixed=true; alpha=0.5; }
-  else pan={x:ev.clientX, y:ev.clientY, vx:view.x, vy:view.y};
+const tip=document.getElementById('tip');
+let dragNode=-1, panning=false, lastx=0,lasty=0, moved=false;
+cv.addEventListener('mousedown',e=>{
+  const i=pick(e.clientX,e.clientY); moved=false;
+  if(i>=0){ dragNode=i; nodes[i].fixed=true; cv.classList.add('drag'); }
+  else { panning=true; cv.classList.add('drag'); }
+  lastx=e.clientX; lasty=e.clientY;
 });
-window.addEventListener('mousemove', ev => {
-  const mx=ev.clientX-cv.getBoundingClientRect().left, my=ev.clientY;
-  if (drag!=null) {
-    nodes[drag].x=((mx-view.x-W/2)/view.k); nodes[drag].y=((my-view.y-H/2)/view.k);
-  } else if (pan) {
-    view.x=pan.vx+(ev.clientX-pan.x); view.y=pan.vy+(ev.clientY-pan.y);
-  } else {
-    const i=pick(mx,my);
-    if (i>=0) { const n=nodes[i];
-      tip.style.display='block'; tip.style.left=(ev.clientX+12)+'px'; tip.style.top=(ev.clientY+12)+'px';
-      tip.innerHTML='<b>'+n.label+'</b><br>'+(LABELS[n.community]||('Community '+n.community))+
-                    ' &middot; '+n.type+' &middot; '+n.degree+' edges';
-    } else tip.style.display='none';
+addEventListener('mousemove',e=>{
+  if(dragNode>=0){ moved=true; nodes[dragNode].x=wx(e.clientX); nodes[dragNode].y=wy(e.clientY); alpha=Math.max(alpha,.25); }
+  else if(panning){ moved=true; ox+=e.clientX-lastx; oy+=e.clientY-lasty; lastx=e.clientX; lasty=e.clientY; }
+  else {
+    const i=pick(e.clientX,e.clientY); hover=i;
+    if(i>=0){ const n=nodes[i]; tip.style.display='block'; tip.style.left=(e.clientX+12)+'px'; tip.style.top=(e.clientY+12)+'px';
+      tip.innerHTML='<b>'+n.label+'</b><br><span style="color:#8b949e">'+(n.t||'')+(n.loc?(' · '+n.loc):'')+'</span>'; }
+    else tip.style.display='none';
   }
 });
-window.addEventListener('mouseup', () => { if (drag!=null) nodes[drag].fixed=false; drag=null; pan=null; });
-cv.addEventListener('wheel', ev => {
-  ev.preventDefault();
-  const f = ev.deltaY<0 ? 1.1 : 0.9;
-  view.k=Math.max(0.2,Math.min(5,view.k*f));
-}, {passive:false});
+addEventListener('mouseup',e=>{
+  if(dragNode>=0 && !moved){ select(dragNode); }
+  else if(!moved && !panning){ const i=pick(e.clientX,e.clientY); select(i); }
+  dragNode=-1; panning=false; cv.classList.remove('drag');
+});
+cv.addEventListener('dblclick',e=>{ const i=pick(e.clientX,e.clientY); if(i>=0){ nodes[i].fixed=false; alpha=.5; } });
+cv.addEventListener('wheel',e=>{ e.preventDefault();
+  const f=e.deltaY<0?1.12:0.89; const mx=e.clientX,my=e.clientY;
+  ox=mx-(mx-ox)*f; oy=my-(my-oy)*f; scale*=f; draw();
+},{passive:false});
+
+const side=document.getElementById('side');
+function select(i){
+  sel=i;
+  if(i<0){ side.classList.remove('open'); return; }
+  const n=nodes[i];
+  const nb=[...new Set(adj[i])].map(j=>nodes[j]).sort((a,b)=>a.c-b.c);
+  let html='<h2>'+n.label+'</h2>';
+  html+='<div class="meta"><span class="pill" style="background:'+color(n.c)+'33;color:'+color(n.c)+'">'+commName(n.c)+'</span>'+(n.t?'<span class="pill" style="background:#30363d">'+n.t+'</span>':'')+'</div>';
+  if(n.loc) html+='<div class="meta">source: FINSIGHT_CLAUDE_CODE_CONTEXT.md '+n.loc+'</div>';
+  if(n.rat) html+='<div class="rat">'+n.rat+'</div>';
+  html+='<div class="nbh"><b>Connected to ('+nb.length+')</b>';
+  nb.forEach(m=>{ html+='<a data-id="'+m.id+'"><span class="dot" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:'+color(m.c)+';margin-right:6px"></span>'+m.label+'</a>'; });
+  html+='</div>';
+  side.innerHTML=html; side.classList.add('open');
+  side.querySelectorAll('a[data-id]').forEach(a=>a.onclick=()=>{ const j=idx[a.getAttribute('data-id')]; if(j!=null){ select(j); centerOn(j);} });
+}
+function centerOn(i){ const n=nodes[i]; ox=W/2-n.x*scale; oy=H/2-n.y*scale; }
+
+document.getElementById('fit').onclick=()=>{fit();draw();};
+document.getElementById('freeze').onclick=(e)=>{ frozen=!frozen; e.target.textContent=frozen?'Resume':'Freeze'; if(!frozen)alpha=Math.max(alpha,.3); };
+document.getElementById('q').addEventListener('input',e=>{
+  const v=e.target.value.toLowerCase().trim(); if(!v){return;}
+  const i=nodes.findIndex(n=>n.label.toLowerCase().includes(v));
+  if(i>=0){ select(i); centerOn(i); }
+});
+setTimeout(()=>{ for(let k=0;k<280;k++) step(); fit(); draw(); }, 30);
 </script>
 </body>
 </html>
