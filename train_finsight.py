@@ -244,25 +244,32 @@ def load_tokens(filename):
     return ptt
 
 class DataLoaderLite:
-    def __init__(self, B, T, process_rank, num_processes, split):
+    def __init__(self, B, T, process_rank, num_processes, split ,phase):
         self.B = B
         self.T = T
         self.process_rank = process_rank
         self.num_processes = num_processes
         assert split in {'train', 'val'}
+        PHASE_DICT = {
+            1 : "C:/training_data/finsight/tokens/phase1_financial",
+            3: "C:/training_data/finsight/tokens/phase3_persian",
+        }
 
 
         # at init load tokens from disk and store them in memory
         # data_root = 'edu_fineweb10B'
-        data_root = 'C:/training_data/finsight/tokens/phase3_persian'
+        if phase not in PHASE_DICT:
+            raise ValueError(f"unknown phase {phase}, Please choose from {list(PHASE_DICT)}")
+        data_root = PHASE_DICT[phase]
         shards = os.listdir(data_root)
-        shards = [s for s in shards if split in s]
+        shards = [s for s in shards if s.endswith('.npy')]
+        shards = [s for s in shards if s.endswith('_00000.npy') == (split == 'val')]
         shards = sorted(shards)
         shards = [os.path.join(data_root,s) for s in shards]
         self.shards = shards
         assert len(shards) > 0, f'no shards found for split {split}'
         if master_process:
-            print(f"found {len(shards)} shards for split {split}")
+            print(f"found {len(shards)} shards for split {split} (phase: {phase})")
         self.reset()
 
     def reset(self):
@@ -312,6 +319,7 @@ min_lr = max_lr * 0.1
 # warm up schedule GPT-3 used
 warmup_steps = 715
 norm_history = []
+enc = GPT2Tokenizer.from_pretrained(get_local_model_path('gpt2'))
 
 import time
 
@@ -353,15 +361,16 @@ T = 1024
 assert total_batch_size % (B * T) == 0
 accumulation_steps = total_batch_size // (B * T * ddp_world_size)
 
-train_loader = DataLoaderLite(B= B,T= T , process_rank = ddp_rank, num_processes = ddp_world_size, split='train')
-val_loader = DataLoaderLite(B= B, T= T, process_rank = ddp_rank, num_processes = ddp_world_size, split='val')
+train_loader = DataLoaderLite(B= B,T= T , process_rank = ddp_rank, num_processes = ddp_world_size, split='train', phase= 1)
+val_loader = DataLoaderLite(B= B, T= T, process_rank = ddp_rank, num_processes = ddp_world_size, split='val', phase= 1)
 torch.set_float32_matmul_precision('high')
 # model =GPT.from_pretrained('gpt2')
-model = GPT(GPT2Config(vocab_size=50304))
+model = GPT(GPT2Config(vocab_size=50304,n_layer = 36, n_head = 20, n_embd = 1280))
 print(device)
 model.to(device)
 
 # for evaluation and generating samples you might need to disable the compilation
+uncompiled_model = model
 model = torch.compile(model)
 
 if ddp:
@@ -387,7 +396,7 @@ for i in range(max_steps):
                 x, y = val_loader.next_batch()
                 x, y = x.to(device), y.to(device)
                 with torch.amp.autocast(device_type= device, dtype= torch.bfloat16):
-                    logits, loss = raw_model(x, y)
+                    logits, loss = uncompiled_model(x, y)
                 loss = loss / val_loss_steps
                 val_loss_accum += loss.detach()
         if ddp:
@@ -403,10 +412,8 @@ for i in range(max_steps):
             'val_loss': val_loss_accum.item() if 'val_loss_accum' in dir() else None,
         }
         torch.save(checkpoint, f'checkpoint_step{i}.pt')
-    torch._dynamo.disable(raw_model)
     if i > 0 and i % 100 == 0:
         raw_model.eval()
-        enc = GPT2Tokenizer.from_pretrained(get_local_model_path('gpt2'))
         tokens = enc.encode("Hello I am a Language model and i am capable of")
         tokens = torch.tensor(tokens, dtype=torch.long)
         tokens = tokens.unsqueeze(0).repeat(num_return_sequences, 1)
@@ -416,7 +423,7 @@ for i in range(max_steps):
         with torch.no_grad():
             while xgen.size(1) < max_length:
                 # forward the model to get the logits
-                logits , loss = raw_model(xgen)
+                logits , loss = uncompiled_model(xgen)
 
                 logits = logits [:, -1, :]
 
@@ -435,7 +442,6 @@ for i in range(max_steps):
             decode = enc.decode(tokens)
             print(f'rank{ddp_rank} sample {seq_idx}:  {decode}')
 
-    torch._dynamo.enable(raw_model)
 
 
     # training loop
