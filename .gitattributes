@@ -1,0 +1,3 @@
+# Normalize Python line endings so a Windows editor saving CRLF
+# does not show up as a whole-file rewrite in the diff.
+*.py text eol=lf

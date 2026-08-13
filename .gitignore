@@ -49,6 +49,15 @@ FINSIGHT_CLAUDE_CODE_CONTEXT.md
 guiide.md
 *.ps1
 
+# Personal offline study documentation (never push — private learning notes)
+documentation/
+
+# Whisper models (large binaries)
+whisper_models/
+
+# Capstone video project (renders + media, kept local)
+videos/
+
 # graphify internals (keep graph.json + graph.html, not the build artifacts)
 graphify-out/.graphify_*
 graphify-out/manifest.json
