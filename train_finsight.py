@@ -50,36 +50,37 @@ class GPT2Config:
     n_head: int = 12
     n_embd: int = 768
     norm_eps : float = 1e-5
+    n_kv_head : int = 5
 
 
 
 
-class CasualSelfAttention(nn.Module):
+class GQA_CasualSelfAttention(nn.Module):
     def __init__(self,config):
         super().__init__()
         assert config.n_embd % config.n_head == 0
-        # key, query and value projections for all heads but in a batch
-        self.c_attn = nn.Linear(config.n_embd, 3 * config.n_embd)
-        # output projection
-        self.c_proj = nn.Linear(config.n_embd, config.n_embd)
-        self.c_proj.NANO_SCALE_INIT = 1# flag
         # regularization
         self.n_head = config.n_head
+        self.n_kv_head = config.n_kv_head
         self.n_embd = config.n_embd
-        # it's not really a bias, more of a mask
-        self.register_buffer("bias", torch.tril(torch.ones(config.block_size, config.block_size))
-                             .view(1, 1, config.block_size, config.block_size))
+        self.head_dim = self.n_embd // self.n_head
+        # key, query and value projections for all heads but in a batch
+        self.q_proj = nn.Linear(self.n_embd, self.n_head * self.head_dim, bias=True)
+        self.k_proj = nn.Linear(self.n_embd, self.n_kv_head * self.head_dim, bias=True)
+        self.v_proj = nn.Linear(self.n_embd, self.n_kv_head * self.head_dim, bias=True)
+        # output projection
+        self.c_proj = nn.Linear(config.n_embd, config.n_embd, bias=True)
+        self.c_proj.NANO_SCALE_INIT = 1  # flag
+
 
     def forward(self, x, cos, sin):
         B,T,C = x.size()
 
-        qkv = self.c_attn(x)
-        q, k, v = qkv.split(self.n_embd, dim = 2)
 #-----------------------------------------------------------------------------------------------------------------------------------------------------------------
-        # Head reshape
-        k = k.view(B,T, self.n_head, C//self.n_head).transpose(1,2)
-        q = q.view(B,T, self.n_head, C//self.n_head).transpose(1,2)
-        v = v.view(B,T, self.n_head, C//self.n_head).transpose(1,2)
+        # Head reshape, and k , v has been
+        k = self.k_proj(x).view(B,T, self.n_kv_head, self.head_dim).transpose(1,2)
+        q = self.q_proj(x).view(B,T, self.n_head, self.head_dim).transpose(1,2)
+        v = self.v_proj(x).view(B,T, self.n_kv_head, self.head_dim).transpose(1,2)
 #-----------------------------------------------------------------------------------------------------------------------------------------------------------------
         # apply RoPE
         q , k = apply_rope(q, k, cos, sin)
@@ -88,6 +89,10 @@ class CasualSelfAttention(nn.Module):
         # att = att.masked_fill(self.bias[:,:,:T,:T] == 0, float('-inf'))
         # att = F.softmax(att, dim = -1)
         # y = att @ v
+        # implementing gqa manually
+        rep = self.n_head // self.n_kv_head
+        k = k.repeat_interleave(rep, dim=1)
+        v = v.repeat_interleave(rep, dim=1)
         # -- flash attention : this method makes it so there's no reads/writes to HBM and everything is happening i shared memory because of online softmax calculation
         y = F.scaled_dot_product_attention(q,k,v, is_causal=True)
 
@@ -125,7 +130,6 @@ def apply_rope(q, k, cos, sin):
     return q, k
 
 
-
 class MLP(nn.Module):
     def __init__(self, config):
         super().__init__()
@@ -144,7 +148,7 @@ class Block(nn.Module):
     def __init__(self, config):
         super().__init__()
         self.ln_1 = RMSNorm(config.n_embd, config.norm_eps)
-        self.attn = CasualSelfAttention(config)
+        self.attn = GQA_CasualSelfAttention(config)
         self.ln_2 = RMSNorm(config.n_embd, config.norm_eps)
         # self.mlp = MLP(config)
         self.mlp = SwiGLU_MLP(config)
@@ -161,7 +165,7 @@ class GPT(nn.Module):
 
         self.transformer = nn.ModuleDict(dict(
             wte = nn.Embedding(config.vocab_size, config.n_embd),
-            wpe = nn.Embedding(config.block_size, config.n_embd),
+            # wpe = nn.Embedding(config.block_size, config.n_embd),
             h = nn.ModuleList(Block(config) for _ in range(config.n_layer)),
             ln_f = nn.RMSNorm(config.n_embd, config.norm_eps)
         ))
@@ -194,11 +198,11 @@ class GPT(nn.Module):
     def forward(self, idx, targets = None):
         B,T = idx.size()
         assert T <= self.config.block_size, f"cannot forward sequance length of {T}"
-        pos = torch.arange(0, T, dtype= torch.long, device= idx.device)
-        pos_emb = self.transformer.wpe(pos)
+        # pos = torch.arange(0, T, dtype= torch.long, device= idx.device)
+        # pos_emb = self.transformer.wpe(pos)
         tok_emb = self.transformer.wte(idx)
         cos , sin = self.rope_cos[:T], self.rope_sin[:T]
-        x = tok_emb + pos_emb
+        x = tok_emb
         # forward the block of the transformer
         for block in self.transformer.h:
             x = block(x, cos, sin)
@@ -388,7 +392,7 @@ class RMSNorm(nn.Module):
 num_return_sequences = 5
 max_length = 30
 # number of steps to validate the performance on laptop
-max_steps = 1000
+max_steps = 500
 # # steps for the final training
 # max_steps = 19073
 max_lr = 6e-4
@@ -444,7 +448,7 @@ train_loader = DataLoaderLite(B= B,T= T , process_rank = ddp_rank, num_processes
 val_loader = DataLoaderLite(B= B, T= T, process_rank = ddp_rank, num_processes = ddp_world_size, split='val', phase= 1)
 torch.set_float32_matmul_precision('high')
 # model =GPT.from_pretrained('gpt2')
-model = GPT(GPT2Config(vocab_size=50304,n_layer = 12, n_head = 12, n_embd = 768))
+model = GPT(GPT2Config(vocab_size=50304,n_layer = 36, n_head = 20, n_embd = 1280))
 print(device)
 model.to(device)
 
